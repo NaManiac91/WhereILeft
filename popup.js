@@ -1,6 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
     const saveBtn = document.getElementById('saveProgress');
-    const restoreBtn = document.getElementById('restoreProgress');
     const clearAllBtn = document.getElementById('clearAll');
     const progressText = document.getElementById('progressText');
     const bookmarksList = document.getElementById('bookmarksList');
@@ -52,26 +51,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Restore progress
-    restoreBtn.addEventListener('click', () => {
-        chrome.tabs.query({active: true, currentWindow: true}, tabs => {
-            const currentTab = tabs[0];
-            const key = `bookmark_${currentTab.url}`;
-
-            chrome.storage.local.get([key], result => {
-                if (result[key]) {
-                    chrome.tabs.sendMessage(currentTab.id, {
-                        action: 'scrollToPosition',
-                        scrollY: result[key].scrollY
-                    });
-                    showNotification('Progress restored!');
-                } else {
-                    showNotification('No saved progress for this page');
-                }
-            });
-        });
-    });
-
     // Clear all bookmarks
     clearAllBtn.addEventListener('click', () => {
         if (confirm('Are you sure you want to clear all bookmarks?')) {
@@ -98,29 +77,33 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="bookmark-url">${bookmark.url}</div>
                     <div class="bookmark-progress">Progress: ${bookmark.progress}% • ${new Date(bookmark.timestamp).toLocaleString()}</div>
                     <div style="margin-top: 8px;">
-                        <button id="restoreBtn" class="button restore-btn" data-url="${bookmark.url}" data-scroll="${bookmark.scrollY}" style="font-size: 10px; padding: 4px 8px;">Restore</button>
-                        <button id="deleteBtn" class="button delete-btn" data-url="${bookmark.url}" style="font-size: 10px; padding: 4px 8px;">Delete</button>
+                        <button class="button restore-btn" data-url="${bookmark.url}" data-scroll="${bookmark.scrollY}" style="font-size: 10px; padding: 4px 8px;">Restore</button>
+                        <button class="button delete-btn" data-url="${bookmark.url}" style="font-size: 10px; padding: 4px 8px;">Delete</button>
                     </div>
                 </div>
             `).join('');
 
-            document.getElementById('restoreBtn').addEventListener('click', element => {
-                const url = element.currentTarget.getAttribute('data-url');
-                const scrollY = parseInt(element.currentTarget.getAttribute('data-scroll'), 10);
+            document.querySelectorAll('.restore-btn').forEach(node => {
+                node.addEventListener('click', element => {
+                    const url = element.currentTarget.getAttribute('data-url');
+                    const scrollY = parseInt(element.currentTarget.getAttribute('data-scroll'), 10);
 
-                restoreBookmark(url, scrollY);
-            });
+                    restoreBookmark(url, scrollY);
+                });
+            })
 
-            document.getElementById('deleteBtn').addEventListener('click', element => {
-                const url = element.currentTarget.getAttribute('data-url');
+            document.querySelectorAll('.delete-btn').forEach(node => {
+                node.addEventListener('click', element => {
+                    const url = element.currentTarget.getAttribute('data-url');
 
-                deleteBookmark(url);
-            });
+                    deleteBookmark(url);
+                });
+            })
         });
     }
 
     // Make functions global for onclick handlers
-    window.restoreBookmark = (url, scrollY)=>  {
+    window.restoreBookmark = (url, scrollY) => {
         chrome.tabs.query({active: true, currentWindow: true}, (tabs) => {
             const currentTab = tabs[0];
             if (currentTab.url === url) {
@@ -132,13 +115,24 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 // Open the URL in a new tab and then scroll
                 chrome.tabs.create({url: url}, (newTab) => {
-                    // Wait a moment for the page to load
-                    setTimeout(() => {
-                        chrome.tabs.sendMessage(newTab.id, {
-                            action: 'scrollToPosition',
-                            scrollY: scrollY
-                        });
-                    }, 2000);
+                    const listener = (tabId, changeInfo) => {
+                        // Check if the correct tab has finished loading
+                        if (tabId === newTab.id && changeInfo.status === 'complete') {
+                            // Send the scroll message
+                            chrome.tabs.sendMessage(newTab.id, {
+                                action: 'scrollToPosition',
+                                scrollY: scrollY
+                            }, () => {
+                                if (chrome.runtime.lastError) {
+                                    console.error(chrome.runtime.lastError.message);
+                                }
+                                showNotification('Progress restored!');
+                            });
+                            // Remove the listener to prevent it from firing again
+                            chrome.tabs.onUpdated.removeEventListener(listener);
+                        }
+                    };
+                    chrome.tabs.onUpdated.addEventListener(listener);
                 });
             }
         });

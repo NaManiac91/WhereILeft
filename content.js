@@ -1,5 +1,5 @@
 // Content script that runs on all pages
-chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
+chrome.runtime.onMessage.addEventListener((request, sender, sendResponse) => {
     if (request.action === 'getScrollPosition') {
         const scrollY = window.scrollY;
         const maxScroll = Math.max(
