@@ -114,25 +114,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 showNotification('Progress restored!');
             } else {
                 // Open the URL in a new tab and then scroll
-                chrome.tabs.create({url: url}, (newTab) => {
-                    const listener = (tabId, changeInfo) => {
-                        // Check if the correct tab has finished loading
-                        if (tabId === newTab.id && changeInfo.status === 'complete') {
-                            // Send the scroll message
-                            chrome.tabs.sendMessage(newTab.id, {
-                                action: 'scrollToPosition',
-                                scrollY: scrollY
-                            }, () => {
-                                if (chrome.runtime.lastError) {
-                                    console.error(chrome.runtime.lastError.message);
-                                }
-                                showNotification('Progress restored!');
-                            });
-                            // Remove the listener to prevent it from firing again
-                            chrome.tabs.onUpdated.removeEventListener(listener);
-                        }
-                    };
-                    chrome.tabs.onUpdated.addEventListener(listener);
+                chrome.tabs.create({url: url, active: false}, newTab => {
+                    setTimeout(() => {
+                        chrome.tabs.sendMessage(newTab.id, {
+                            action: 'scrollToPosition',
+                            scrollY: scrollY
+                        });
+                    }, 2000);
                 });
             }
         });
