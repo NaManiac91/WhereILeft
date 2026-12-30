@@ -30,6 +30,9 @@ jobs:
               assert manifest.get(field), f"Missing required manifest field: {field}"
 
           referenced = []
+          sw = manifest.get("background", {}).get("service_worker")
+          if sw:
+              referenced.append(sw)
           popup = manifest.get("action", {}).get("default_popup")
           if popup:
               referenced.append(popup)
@@ -45,5 +48,10 @@ jobs:
 
       - name: Check JavaScript syntax
         run: |
+          node --check src/shared/helpers.js
+          node --check src/background/service_worker.js
           node --check src/popup/popup.js
           node --check src/content/content.js
+
+      - name: Run unit tests
+        run: node --test tests/helpers.test.js

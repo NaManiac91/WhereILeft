@@ -1,95 +1,117 @@
-// Content script that runs on all pages
-chrome.runtime.onMessage.addEventListener((request, sender, sendResponse) => {
+// Content script that runs on all supported pages.
+const INDICATOR_ID = 'whereileft-scroll-indicator';
+let activeVisibilityHandler = null;
+let activeRemovalTimer = null;
+
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id || !request || typeof request !== 'object') {
+        return false;
+    }
+
     if (request.action === 'getScrollPosition') {
-        const scrollY = window.scrollY;
-        const maxScroll = Math.max(
-            document.body.scrollHeight - window.innerHeight,
-            document.documentElement.scrollHeight - window.innerHeight,
-            0
-        );
+        const scrollY = Number.isFinite(window.scrollY) && window.scrollY >= 0 ? window.scrollY : 0;
+        const bodyHeight = document.body ? document.body.scrollHeight : 0;
+        const docHeight = document.documentElement ? document.documentElement.scrollHeight : 0;
+        const documentHeight = Math.max(bodyHeight, docHeight);
+        const maxScroll = Math.max(documentHeight - window.innerHeight, 0);
 
         sendResponse({
-            scrollY: scrollY,
-            maxScroll: maxScroll,
+            scrollY,
+            maxScroll,
             windowHeight: window.innerHeight,
-            documentHeight: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)
+            documentHeight
         });
+        return false;
     }
 
     if (request.action === 'scrollToPosition') {
+        const targetY = request.scrollY;
+        if (typeof targetY !== 'number' || !Number.isFinite(targetY) || targetY < 0) {
+            sendResponse({success: false, error: 'Invalid scrollY value'});
+            return false;
+        }
+
         window.scrollTo({
-            top: request.scrollY,
+            top: targetY,
             behavior: 'smooth'
         });
 
-        // Show a visual indicator
-        showScrollIndicator(request.scrollY);
-
+        showScrollIndicator(targetY);
         sendResponse({success: true});
+        return false;
     }
+
+    return false;
 });
 
 function showScrollIndicator(targetPosition) {
-    // Create a temporary indicator to show where we scrolled to
+    const mount = document.body || document.documentElement;
+    if (!mount) {
+        return;
+    }
+
+    const existing = document.getElementById(INDICATOR_ID);
+    if (existing) {
+        existing.remove();
+    }
+    if (activeVisibilityHandler) {
+        document.removeEventListener('visibilitychange', activeVisibilityHandler);
+        activeVisibilityHandler = null;
+    }
+    if (activeRemovalTimer !== null) {
+        clearTimeout(activeRemovalTimer);
+        activeRemovalTimer = null;
+    }
+
     const indicator = document.createElement('div');
-    indicator.style.cssText = `
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        background-color: rgba(76, 175, 80, 0.9);
-        color: white;
-        padding: 10px 20px;
-        border-radius: 4px;
-        font-size: 14px;
-        font-family: Arial, sans-serif;
-        z-index: 10000;
-        box-shadow: 0 2px 10px rgba(0,0,0,0.3);
-    `;
-    indicator.textContent = `Restored to position: ${targetPosition}px`;
+    indicator.id = INDICATOR_ID;
+    indicator.setAttribute('role', 'status');
+    indicator.setAttribute('aria-live', 'polite');
+    indicator.style.cssText = [
+        'position: fixed',
+        'top: 50%',
+        'left: 50%',
+        'transform: translate(-50%, -50%)',
+        'background-color: #2e7d32',
+        'color: white',
+        'padding: 10px 20px',
+        'border-radius: 4px',
+        'font-size: 14px',
+        'font-family: Arial, sans-serif',
+        'z-index: 10000',
+        'pointer-events: none',
+        'box-shadow: 0 2px 10px rgba(0,0,0,0.3)'
+    ].join('; ');
+    indicator.textContent = `Restored to position: ${Math.round(targetPosition)}px`;
+    mount.appendChild(indicator);
 
-    document.body.appendChild(indicator);
+    const scheduleRemoval = () => {
+        activeRemovalTimer = setTimeout(() => {
+            if (indicator.isConnected) {
+                indicator.remove();
+            }
+            activeRemovalTimer = null;
+        }, 3000);
+    };
 
-    setTimeout(() => {
-        if (document.body.contains(indicator)) {
-            document.body.removeChild(indicator);
-        }
-    }, 3000);
+    if (document.visibilityState === 'visible') {
+        scheduleRemoval();
+    } else {
+        activeVisibilityHandler = () => {
+            if (document.visibilityState === 'visible') {
+                document.removeEventListener('visibilitychange', activeVisibilityHandler);
+                activeVisibilityHandler = null;
+                scheduleRemoval();
+            }
+        };
+        document.addEventListener('visibilitychange', activeVisibilityHandler);
+    }
 }
 
-// Auto-save progress periodically (optional feature)
-let autoSaveInterval;
-let lastScrollY = 0;
-
-function enableAutoSave() {
-    // Save progress every 30 seconds if user has scrolled
-    autoSaveInterval = setInterval(() => {
-        const currentScrollY = window.scrollY;
-        if (Math.abs(currentScrollY - lastScrollY) > 100) { // Only save if scrolled more than 100px
-            lastScrollY = currentScrollY;
-
-            const maxScroll = Math.max(
-                document.body.scrollHeight - window.innerHeight,
-                document.documentElement.scrollHeight - window.innerHeight,
-                0
-            );
-
-            const bookmark = {
-                url: window.location.href,
-                title: document.title,
-                scrollY: currentScrollY,
-                maxScroll: maxScroll,
-                timestamp: new Date().toISOString(),
-                progress: Math.round((currentScrollY / (maxScroll || 1)) * 100),
-                autoSaved: true
-            };
-
-            // Save to storage with auto-save prefix
-            const key = `autosave_${window.location.href}`;
-            chrome.storage.local.set({[key]: bookmark});
-        }
-    }, 30000); // 30 seconds
+try {
+    chrome.runtime.sendMessage({action: 'contentReady', url: window.location.href}, () => {
+        void chrome.runtime.lastError;
+    });
+} catch {
+    // Extension context may be unavailable on restricted/reloaded tabs.
 }
-
-// Uncomment the line below to enable auto-save feature
-// enableAutoSave();
