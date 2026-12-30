@@ -33,9 +33,6 @@ async function getPendingRestore(tabId) {
 }
 
 async function hasPendingUrl(url) {
-    if (creatingUrls.has(url)) {
-        return true;
-    }
     if (!hasSessionStorage()) {
         return false;
     }
@@ -127,13 +124,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return false;
         }
 
+        if (creatingUrls.has(url)) {
+            sendResponse({success: true, duplicate: true});
+            return false;
+        }
+        creatingUrls.add(url);
+
         (async () => {
-            if (await hasPendingUrl(url)) {
-                sendResponse({success: true, duplicate: true});
-                return;
-            }
-            creatingUrls.add(url);
             try {
+                if (await hasPendingUrl(url)) {
+                    sendResponse({success: true, duplicate: true});
+                    return;
+                }
                 const newTab = await chrome.tabs.create({url, active: false});
                 if (!newTab || typeof newTab.id !== 'number') {
                     sendResponse({success: false, error: 'Could not open bookmark.'});
@@ -159,6 +161,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 creatingUrls.delete(url);
             }
         })().catch(() => {
+            creatingUrls.delete(url);
             sendResponse({success: false, error: 'Could not open bookmark.'});
         });
         return true;
