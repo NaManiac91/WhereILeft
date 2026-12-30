@@ -4,20 +4,61 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressText = document.getElementById('progressText');
     const bookmarksList = document.getElementById('bookmarksList');
 
+    const ALLOWED_URL_PROTOCOLS = new Set(['http:', 'https:', 'file:']);
+    const RESTORE_TIMEOUT_MS = 30000;
+
+    function calculateProgress(scrollY, maxScroll) {
+        const raw = Math.round((scrollY / (maxScroll || 1)) * 100);
+        return Math.min(100, Math.max(0, raw));
+    }
+
+    function isRestorableUrl(rawUrl) {
+        try {
+            const parsed = new URL(rawUrl);
+            return ALLOWED_URL_PROTOCOLS.has(parsed.protocol);
+        } catch {
+            return false;
+        }
+    }
+
+    function renderProgress(title, scrollY, progress) {
+        progressText.textContent = '';
+
+        const entries = [
+            ['Current Page:', title || 'Untitled'],
+            ['Scroll Position:', `${scrollY}px`],
+            ['Progress:', `${progress}%`]
+        ];
+
+        entries.forEach(([label, value], index) => {
+            const strong = document.createElement('strong');
+            strong.textContent = label;
+            progressText.appendChild(strong);
+            progressText.appendChild(document.createTextNode(` ${value}`));
+            if (index < entries.length - 1) {
+                progressText.appendChild(document.createElement('br'));
+            }
+        });
+    }
+
     // Get current tab info and update UI
     chrome.tabs.query({active: true, currentWindow: true}, tabs => {
+        if (chrome.runtime.lastError || !tabs || !tabs[0]) {
+            progressText.textContent = 'Unavailable on this page';
+            return;
+        }
+
         const currentTab = tabs[0];
 
         // Get current scroll position
         chrome.tabs.sendMessage(currentTab.id, {action: 'getScrollPosition'}, response => {
-            if (response) {
-                const progress = Math.round((response.scrollY / (response.maxScroll || 1)) * 100);
-                progressText.innerHTML = `
-                    <strong>Current Page:</strong> ${currentTab.title}<br>
-                    <strong>Scroll Position:</strong> ${response.scrollY}px<br>
-                    <strong>Progress:</strong> ${progress}%
-                `;
+            if (chrome.runtime.lastError || !response) {
+                progressText.textContent = 'Unavailable on this page (try reloading the tab)';
+                return;
             }
+
+            const progress = calculateProgress(response.scrollY, response.maxScroll);
+            renderProgress(currentTab.title, response.scrollY, progress);
         });
     });
 
@@ -27,26 +68,38 @@ document.addEventListener('DOMContentLoaded', () => {
     // Save progress
     saveBtn.addEventListener('click', () => {
         chrome.tabs.query({active: true, currentWindow: true}, tabs => {
+            if (chrome.runtime.lastError || !tabs || !tabs[0]) {
+                showNotification('Could not access active tab.');
+                return;
+            }
+
             const currentTab = tabs[0];
 
             chrome.tabs.sendMessage(currentTab.id, {action: 'getScrollPosition'}, response => {
-                if (response) {
-                    const bookmark = {
-                        url: currentTab.url,
-                        title: currentTab.title,
-                        scrollY: response.scrollY,
-                        maxScroll: response.maxScroll,
-                        timestamp: new Date().toISOString(),
-                        progress: Math.round((response.scrollY / (response.maxScroll || 1)) * 100)
-                    };
-
-                    // Save to storage
-                    const key = `bookmark_${currentTab.url}`;
-                    chrome.storage.local.set({[key]: bookmark}, () => {
-                        loadBookmarks();
-                        showNotification('Progress saved!');
-                    });
+                if (chrome.runtime.lastError || !response) {
+                    showNotification('Cannot save progress on this page.');
+                    return;
                 }
+
+                const bookmark = {
+                    url: currentTab.url,
+                    title: currentTab.title,
+                    scrollY: response.scrollY,
+                    maxScroll: response.maxScroll,
+                    timestamp: new Date().toISOString(),
+                    progress: calculateProgress(response.scrollY, response.maxScroll)
+                };
+
+                // Save to storage
+                const key = `bookmark_${currentTab.url}`;
+                chrome.storage.local.set({[key]: bookmark}, () => {
+                    if (chrome.runtime.lastError) {
+                        showNotification('Could not save bookmark.');
+                        return;
+                    }
+                    loadBookmarks();
+                    showNotification('Progress saved!');
+                });
             });
         });
     });
@@ -63,76 +116,167 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function loadBookmarks() {
         chrome.storage.local.get(null, items => {
-            const bookmarks = Object.values(items).filter(item => item.url);
+            const bookmarks = Object.values(items).filter(item => item && typeof item === 'object' && item.url);
             bookmarks.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
+            bookmarksList.textContent = '';
+
             if (bookmarks.length === 0) {
-                bookmarksList.innerHTML = '<div class="no-bookmarks">No saved bookmarks</div>';
+                const empty = document.createElement('div');
+                empty.className = 'no-bookmarks';
+                empty.textContent = 'No saved bookmarks';
+                bookmarksList.appendChild(empty);
                 return;
             }
 
-            bookmarksList.innerHTML = bookmarks.map(bookmark => `
-                <div class="bookmark-item">
-                    <div class="bookmark-title">${bookmark.title}</div>
-                    <div class="bookmark-url">${bookmark.url}</div>
-                    <div class="bookmark-progress">Progress: ${bookmark.progress}% • ${new Date(bookmark.timestamp).toLocaleString()}</div>
-                    <div style="margin-top: 8px;">
-                        <button class="button restore-btn" data-url="${bookmark.url}" data-scroll="${bookmark.scrollY}" style="font-size: 10px; padding: 4px 8px;">Restore</button>
-                        <button class="button delete-btn" data-url="${bookmark.url}" style="font-size: 10px; padding: 4px 8px;">Delete</button>
-                    </div>
-                </div>
-            `).join('');
+            bookmarks.forEach(bookmark => {
+                const item = document.createElement('div');
+                item.className = 'bookmark-item';
 
-            document.querySelectorAll('.restore-btn').forEach(node => {
-                node.addEventListener('click', element => {
-                    const url = element.currentTarget.getAttribute('data-url');
-                    const scrollY = parseInt(element.currentTarget.getAttribute('data-scroll'), 10);
+                const title = document.createElement('div');
+                title.className = 'bookmark-title';
+                title.textContent = bookmark.title || bookmark.url;
 
-                    restoreBookmark(url, scrollY);
+                const url = document.createElement('div');
+                url.className = 'bookmark-url';
+                url.textContent = bookmark.url;
+
+                const progress = document.createElement('div');
+                progress.className = 'bookmark-progress';
+                progress.textContent = `Progress: ${bookmark.progress}% • ${new Date(bookmark.timestamp).toLocaleString()}`;
+
+                const actions = document.createElement('div');
+                actions.style.marginTop = '8px';
+
+                const targetScrollY = Number.isFinite(Number(bookmark.scrollY))
+                    ? Math.max(0, Number(bookmark.scrollY))
+                    : 0;
+
+                const restoreBtn = document.createElement('button');
+                restoreBtn.className = 'button restore-btn';
+                restoreBtn.style.fontSize = '10px';
+                restoreBtn.style.padding = '4px 8px';
+                restoreBtn.textContent = 'Restore';
+                restoreBtn.addEventListener('click', () => {
+                    restoreBookmark(bookmark.url, targetScrollY);
                 });
-            })
 
-            document.querySelectorAll('.delete-btn').forEach(node => {
-                node.addEventListener('click', element => {
-                    const url = element.currentTarget.getAttribute('data-url');
-
-                    deleteBookmark(url);
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'button delete-btn';
+                deleteBtn.style.fontSize = '10px';
+                deleteBtn.style.padding = '4px 8px';
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.addEventListener('click', () => {
+                    deleteBookmark(bookmark.url);
                 });
-            })
+
+                actions.append(restoreBtn, deleteBtn);
+                item.append(title, url, progress, actions);
+                bookmarksList.appendChild(item);
+            });
         });
     }
 
-    // Make functions global for onclick handlers
-    window.restoreBookmark = (url, scrollY) => {
-        chrome.tabs.query({active: true, currentWindow: true}, (tabs) => {
+    function sendScrollMessage(tabId, scrollY, successMessage, errorMessage) {
+        chrome.tabs.sendMessage(tabId, {
+            action: 'scrollToPosition',
+            scrollY: scrollY
+        }, () => {
+            if (chrome.runtime.lastError) {
+                showNotification(errorMessage);
+                return;
+            }
+            showNotification(successMessage);
+        });
+    }
+
+    function restoreInNewTab(url, scrollY) {
+        if (!isRestorableUrl(url)) {
+            showNotification('Unsupported bookmark URL.');
+            return;
+        }
+
+        chrome.tabs.create({url: url, active: false}, newTab => {
+            if (chrome.runtime.lastError || !newTab || typeof newTab.id !== 'number') {
+                showNotification('Could not open bookmark.');
+                return;
+            }
+
+            const targetTabId = newTab.id;
+            let finished = false;
+            let timeoutId = null;
+
+            const cleanup = () => {
+                if (finished) {
+                    return;
+                }
+                finished = true;
+                chrome.tabs.onUpdated.removeListener(handleUpdated);
+                chrome.tabs.onRemoved.removeListener(handleRemoved);
+                if (timeoutId !== null) {
+                    clearTimeout(timeoutId);
+                    timeoutId = null;
+                }
+            };
+
+            const handleUpdated = (tabId, changeInfo, tab) => {
+                if (tabId !== targetTabId || changeInfo.status !== 'complete') {
+                    return;
+                }
+                if (tab && tab.url === 'about:blank' && url !== 'about:blank') {
+                    return;
+                }
+                cleanup();
+                sendScrollMessage(
+                    targetTabId,
+                    scrollY,
+                    'Progress restored in new tab!',
+                    'Could not restore progress on the new tab.'
+                );
+            };
+
+            const handleRemoved = tabId => {
+                if (tabId === targetTabId) {
+                    cleanup();
+                }
+            };
+
+            chrome.tabs.onUpdated.addListener(handleUpdated);
+            chrome.tabs.onRemoved.addListener(handleRemoved);
+            timeoutId = setTimeout(cleanup, RESTORE_TIMEOUT_MS);
+
+            showNotification('Opening page to restore progress...');
+        });
+    }
+
+    function restoreBookmark(url, scrollY) {
+        chrome.tabs.query({active: true, currentWindow: true}, tabs => {
+            if (chrome.runtime.lastError || !tabs || !tabs[0]) {
+                showNotification('Could not access active tab.');
+                return;
+            }
+
             const currentTab = tabs[0];
             if (currentTab.url === url) {
-                chrome.tabs.sendMessage(currentTab.id, {
-                    action: 'scrollToPosition',
-                    scrollY: scrollY
-                });
-                showNotification('Progress restored!');
+                sendScrollMessage(
+                    currentTab.id,
+                    scrollY,
+                    'Progress restored!',
+                    'Could not restore progress on this page.'
+                );
             } else {
-                // Open the URL in a new tab and then scroll
-                chrome.tabs.create({url: url, active: false}, newTab => {
-                    setTimeout(() => {
-                        chrome.tabs.sendMessage(newTab.id, {
-                            action: 'scrollToPosition',
-                            scrollY: scrollY
-                        });
-                    }, 2000);
-                });
+                restoreInNewTab(url, scrollY);
             }
         });
-    };
+    }
 
-    window.deleteBookmark = (url) => {
+    function deleteBookmark(url) {
         const key = `bookmark_${url}`;
         chrome.storage.local.remove([key], () => {
             loadBookmarks();
             showNotification('Bookmark deleted!');
         });
-    };
+    }
 
     function showNotification(message) {
         const notification = document.createElement('div');
@@ -151,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.appendChild(notification);
 
         setTimeout(() => {
-            document.body.removeChild(notification);
+            notification.remove();
         }, 2000);
     }
 });
