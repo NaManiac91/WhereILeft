@@ -8,18 +8,18 @@
     "activeTab"
   ],
   "action": {
-    "default_popup": "popup.html",
+    "default_popup": "src/popup/popup.html",
     "default_title": "Reading Progress Saver"
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"]
+      "js": ["src/content/content.js"]
     }
   ],
   "icons": {
-    "96": "icon96.png",
-    "48": "icon48.png",
-    "144": "icon144.png"
+    "48": "assets/icons/icon48.png",
+    "96": "assets/icons/icon96.png",
+    "144": "assets/icons/icon144.png"
   }
 }
