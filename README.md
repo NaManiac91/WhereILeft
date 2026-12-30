@@ -108,8 +108,9 @@ After modifying files:
 
 ## Known Limitations & Roadmap
 
-- [ ] Sanitize/escape page titles and URLs before rendering in the popup (currently inserted via `innerHTML`).
-- [ ] Replace the fixed `2000ms` delay when opening a saved bookmark in a new tab with a tab-load listener (`chrome.tabs.onUpdated`).
+- [x] Sanitize/escape page titles and URLs before rendering in the popup (safe DOM APIs instead of `innerHTML`).
+- [x] Replace the fixed `2000ms` delay when opening a saved bookmark in a new tab with a tab-load listener (`chrome.tabs.onUpdated`).
+- [ ] Move new-tab restore handling to a Manifest V3 background `service_worker` so restores still complete if the popup closes early.
 - [ ] Align the extension display name in `manifest.json` (`Reading Progress Saver`) with the repository name (`WhereILeft?!`) and fix minor HTML attributes (`lang="en"`).
 - [ ] Expose an optional UI toggle for the commented-out auto-save feature.
 
