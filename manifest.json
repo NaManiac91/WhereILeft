@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "102",
   "name": "Reading Progress Saver",
   "version": "1.0",
   "description": "Save and restore your reading progress on any webpage",
@@ -7,6 +8,9 @@
     "storage",
     "activeTab"
   ],
+  "background": {
+    "service_worker": "src/background/service_worker.js"
+  },
   "action": {
     "default_popup": "src/popup/popup.html",
     "default_title": "Reading Progress Saver"
