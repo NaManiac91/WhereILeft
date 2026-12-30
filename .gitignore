@@ -1,0 +1,29 @@
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Extension packaging & signing artifacts
+*.crx
+*.pem
+*.zip
+dist/
+build/
+web-ext-artifacts/
+
+# Node / tooling (if added later)
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Environment & logs
+.env
+.env.*
+*.log

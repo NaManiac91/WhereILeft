@@ -1,0 +1,49 @@
+name: Validate Extension
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate manifest.json and referenced paths
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          manifest_path = Path("manifest.json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+          assert manifest.get("manifest_version") == 3, "Expected manifest_version 3"
+          for field in ("name", "version", "description"):
+              assert manifest.get(field), f"Missing required manifest field: {field}"
+
+          referenced = []
+          popup = manifest.get("action", {}).get("default_popup")
+          if popup:
+              referenced.append(popup)
+          for script in manifest.get("content_scripts", []):
+              referenced.extend(script.get("js", []))
+              referenced.extend(script.get("css", []))
+          referenced.extend(manifest.get("icons", {}).values())
+
+          missing = [p for p in referenced if not Path(p).is_file()]
+          assert not missing, f"Missing files referenced in manifest.json: {missing}"
+          print(f"manifest.json valid; verified {len(referenced)} referenced file(s).")
+          EOF
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/popup/popup.js
+          node --check src/content/content.js
