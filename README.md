@@ -11,6 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Manifest-V3-4CAF50?style=flat-square" alt="Manifest V3" />
   <img src="https://img.shields.io/badge/Platform-Chromium-2196F3?style=flat-square" alt="Chromium" />
+  <img src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square" alt="MIT License" />
   <img src="https://img.shields.io/github/last-commit/NaManiac91/WhereILeft?style=flat-square" alt="Last commit" />
   <img src="https://img.shields.io/github/issues/NaManiac91/WhereILeft?style=flat-square" alt="Open issues" />
 </p>
@@ -79,6 +80,7 @@ WhereILeft/
 ├── .editorconfig                 # Editor formatting conventions
 ├── .gitignore                    # Ignored OS, editor, and build files
 ├── CONTRIBUTING.md               # Contribution guidelines
+├── LICENSE                       # MIT License
 ├── manifest.json                 # Chromium Manifest V3 definition
 └── README.md                     # Project documentation
 ```
@@ -110,7 +112,6 @@ After modifying files:
 - [ ] Replace the fixed `2000ms` delay when opening a saved bookmark in a new tab with a tab-load listener (`chrome.tabs.onUpdated`).
 - [ ] Align the extension display name in `manifest.json` (`Reading Progress Saver`) with the repository name (`WhereILeft?!`) and fix minor HTML attributes (`lang="en"`).
 - [ ] Expose an optional UI toggle for the commented-out auto-save feature.
-- [ ] Add a repository license.
 
 ## Contributing
 
@@ -118,4 +119,4 @@ Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 
 ## License
 
-No license file has been added to this repository yet. Please contact the repository owner or open an issue to clarify licensing terms before redistributing.
+This project is licensed under the [MIT License](LICENSE).
